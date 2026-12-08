@@ -3,6 +3,7 @@ bot/client.py — Axiom's discord.ext.commands.Bot subclass.
 Handles intent setup, cog loading, and slash command tree sync.
 """
 
+import asyncio
 import logging
 
 import discord
@@ -20,7 +21,8 @@ log = logging.getLogger("axiom.client")
 
 
 class AxiomBot(commands.Bot):
-    def __init__(self) -> None:
+    def __init__(self, discord_ready: asyncio.Event | None = None) -> None:
+        self.discord_ready = discord_ready if discord_ready is not None else asyncio.Event()
         intents = discord.Intents.default()
         intents.message_content = True
         intents.members = True
@@ -58,6 +60,7 @@ class AxiomBot(commands.Bot):
             log.info("Slash commands synced globally")
 
     async def on_ready(self) -> None:
+        self.discord_ready.set()
         log.info(
             "Axiom ready | logged in as %s (ID: %s) | guilds: %d",
             self.user,
@@ -79,6 +82,13 @@ class AxiomBot(commands.Bot):
                 name="/pingbomb | Axiom",
             )
         )
+
+    async def on_disconnect(self) -> None:
+        self.discord_ready.clear()
+
+    async def on_resumed(self) -> None:
+        if self.is_ready():
+            self.discord_ready.set()
 
     async def on_guild_join(self, guild: discord.Guild) -> None:
         log.info("Joined guild: %s (ID: %s)", guild.name, guild.id)

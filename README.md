@@ -59,7 +59,7 @@ The screenshots below show Axiom running inside Discord with real slash-command 
 
 ## Current Product Direction
 
-Axiom is focused on becoming a Discord-native operational intelligence layer. The active project no longer includes a Flask dashboard, dashboard templates, dashboard frontend assets, SSE dashboard streaming, or web health endpoints.
+Axiom is focused on becoming a Discord-native operational intelligence layer. The active project no longer includes a Flask dashboard, dashboard templates, dashboard frontend assets, or SSE dashboard streaming.
 
 Near-term emphasis:
 
@@ -75,7 +75,7 @@ Removed from the active scope:
 - Flask routes and web server bootstrap
 - dashboard templates and frontend assets
 - SSE dashboard streaming
-- web-specific infrastructure and health endpoints
+- dashboard-specific infrastructure
 - multi-tenant web platform work
 
 ## Operational Intelligence
@@ -231,13 +231,24 @@ python main.py
 
 ## Hosting
 
-Axiom now runs as a Discord worker process without an HTTP dashboard or web health endpoints.
+Axiom runs as a Render web service so the Discord bot and its HTTP probes
+share one process. For a Blueprint-managed service, `render.yaml` sets the
+health check path. For a manually configured service, set the path in Render.
 
 | Setting | Value |
 |---|---|
 | Build command | `pip install -r requirements.txt` |
 | Start command | `python main.py` |
-| Process type | Background worker |
+| Process type | Web Service |
+| Health check path | `/health` |
+| Python runtime | `3.13` (from `.python-version`) |
+
+Keep `DISCORD_TOKEN` configured as a secret in Render. Monitor `/health` for
+HTTP availability and use a separate monitor on `/ready` for Discord gateway
+readiness. The readiness probe returns HTTP 503 while the bot is starting or
+disconnected. Keep Render's restart probe on `/health` so the bot can reconnect
+through temporary Discord outages. If `/health` fails, check the Render Events
+and Logs tabs for the corresponding instance event.
 
 ## Quality Checks
 

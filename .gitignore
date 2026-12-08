@@ -35,9 +35,6 @@ htmlcov/
 .mypy_cache/
 .ruff_cache/
 
-# Local tooling
-.python-version
-
 # VS Code
 .vscode/
 
