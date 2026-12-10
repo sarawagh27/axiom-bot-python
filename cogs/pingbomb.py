@@ -10,6 +10,7 @@ from discord.ext import commands
 
 from config import CONFIG
 from core.cooldown_manager import cooldown_manager
+from core.database import db
 from core.guild_config import guild_config_manager
 from core.pingbomb_engine import PingbombEngine
 from core.rate_limiter import rate_limiter
@@ -147,8 +148,6 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
             interval=interval,
         )
 
-        from core.database import db
-
         alert = db.create_pingbomb_alert(
             guild_id=guild_id,
             channel_id=interaction.channel_id,
@@ -168,6 +167,7 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
         )
         embed.add_field(name="Target", value=target.mention, inline=True)
         embed.add_field(name="Cadence", value=f"{count} ping(s), {interval}s apart", inline=True)
+        embed.add_field(name="Alert ID", value=str(alert["id"]), inline=True)
         PingbombView.apply_acknowledgement_field(embed, db.get_pingbomb_ack_summary(alert["id"]))
         embed.add_field(name="Controls", value="Use the buttons below to pause or stop.", inline=False)
         embed.set_footer(text="Axiom Operations | Anonymous session" if anonymous else f"Axiom Operations | Started by {interaction.user.display_name}")
@@ -207,6 +207,52 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
         embed.add_field(name="Interval", value=f"{session.interval}s", inline=True)
         embed.add_field(name="Elapsed", value=format_duration(session.elapsed), inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(
+        name="alert_status",
+        description="Privately see the responses to an alert you sent.",
+    )
+    @app_commands.describe(alert_id="Alert ID from the original message. Defaults to your latest alert.")
+    @app_commands.guild_only()
+    async def alert_status(
+        self, interaction: discord.Interaction, alert_id: app_commands.Range[int, 1] | None = None
+    ) -> None:
+        guild_id = interaction.guild_id
+        if guild_id is None:
+            return
+
+        result = db.get_pingbomb_recipient_status(guild_id, interaction.user.id, alert_id)
+        if result is None:
+            await interaction.response.send_message(
+                "No matching alert sent by you was found in this server.", ephemeral=True
+            )
+            return
+
+        resolved_id, response_mode, recipients, closed, assigned_user_id = result
+        responded = sum(response != "pending" for _, response in recipients)
+        coverage = response_mode == "coverage"
+        action = "responded" if coverage else "acknowledged"
+        embed = make_embed(
+            f"Alert #{resolved_id}",
+            f"{responded} of {len(recipients)} recipients {action}.",
+            footer=AXIOM_OPS_FOOTER,
+        )
+        if closed:
+            outcome = f"<@{assigned_user_id}> is covering this shift." if assigned_user_id is not None else "Closed unfilled."
+            embed.add_field(name="Coverage outcome", value=outcome, inline=False)
+        groups = (
+            (("Can cover", "can_cover"), ("Can't cover", "cannot_cover"))
+            if coverage else (("Acknowledged", "acknowledged"),)
+        )
+        for label, status in (*groups, ("Pending", "pending")):
+            people = [f"<@{user_id}>" for user_id, response in recipients if response == status]
+            listed = ", ".join(people[:35]) or "None"
+            if len(people) > 35:
+                listed += f" and {len(people) - 35} more"
+            embed.add_field(name=label, value=listed, inline=False)
+        await interaction.response.send_message(
+            embed=embed, ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
+        )
 
 
 async def setup(bot: commands.Bot) -> None:

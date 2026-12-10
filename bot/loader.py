@@ -1,33 +1,36 @@
-"""
-bot/loader.py - Discovers and loads all cogs from the cogs/ package.
-"""
+"""Load the extensions that provide Axiom's supported Discord commands."""
 
 import logging
-import pkgutil
 
 from discord.ext import commands
 
-import cogs
-
 log = logging.getLogger("axiom.loader")
 
-_COG_PACKAGE = "cogs"
+_EXTENSIONS = (
+    "cogs.admin",
+    "cogs.alerts",
+    "cogs.ghostping",
+    "cogs.guild_settings",
+    "cogs.massghost",
+    "cogs.pingbomb",
+    "cogs.schedule",
+    "cogs.utility",
+)
 
 
 async def load_all_cogs(bot: commands.Bot) -> None:
-    """Iterate cogs package and load every module as a cog extension."""
+    """Load the supported extensions before Discord command sync."""
     loaded: list[str] = []
     failed: list[tuple[str, Exception]] = []
 
-    for module_info in pkgutil.iter_modules(cogs.__path__):
-        ext = f"{_COG_PACKAGE}.{module_info.name}"
+    for ext in _EXTENSIONS:
         try:
             await bot.load_extension(ext)
             loaded.append(ext)
             log.debug("Loaded cog: %s", ext)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             failed.append((ext, exc))
-            log.error("Failed to load cog %s: %s", ext, exc, exc_info=True)
+            log.exception("Failed to load cog %s", ext)
 
     log.info(
         "Cog loading complete - loaded: %d, failed: %d",

@@ -19,7 +19,7 @@ from core.telemetry.events import legacy_aliases_for
 
 log = logging.getLogger("axiom.database")
 
-_DB_PATH = os.path.join("data", "axiom.db")
+_DB_PATH = os.getenv("AXIOM_DB_PATH") or os.path.join("data", "axiom.db")
 
 
 class Database:
@@ -35,7 +35,7 @@ class Database:
 
     def connect(self) -> None:
         """Open connection and create tables. Call once at startup."""
-        os.makedirs("data", exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(_DB_PATH)), exist_ok=True)
         self._conn = sqlite3.connect(_DB_PATH, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
@@ -203,6 +203,7 @@ class Database:
                 user_id INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'pending',
                 acknowledged_at REAL,
+                coverage_response TEXT,
                 created_at REAL NOT NULL DEFAULT (unixepoch()),
                 UNIQUE(alert_id, user_id),
                 FOREIGN KEY (alert_id) REFERENCES pingbomb_alerts (id)
@@ -213,9 +214,35 @@ class Database:
 
             CREATE INDEX IF NOT EXISTS idx_pingbomb_recipients_user
                 ON pingbomb_recipients (user_id, status);
+
+            CREATE TABLE IF NOT EXISTS alert_campaigns (
+                alert_id INTEGER PRIMARY KEY REFERENCES pingbomb_alerts (id),
+                deadline INTEGER NOT NULL,
+                followup_attempted_at INTEGER,
+                response_mode TEXT NOT NULL DEFAULT 'acknowledge',
+                closed_at INTEGER,
+                assigned_user_id INTEGER
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_pingbomb_alerts_message
+                ON pingbomb_alerts (guild_id, channel_id, message_id);
         """)
         self._ensure_operational_events_schema()
+        self._ensure_alert_response_schema()
         self._conn.commit()
+
+    def _ensure_alert_response_schema(self) -> None:
+        conn = self._conn
+        assert conn is not None
+        for table, column, declaration in (
+            ("alert_campaigns", "response_mode", "TEXT NOT NULL DEFAULT 'acknowledge'"),
+            ("alert_campaigns", "closed_at", "INTEGER"),
+            ("alert_campaigns", "assigned_user_id", "INTEGER"),
+            ("pingbomb_recipients", "coverage_response", "TEXT"),
+        ):
+            columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in columns:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
 
     def _ensure_operational_events_schema(self) -> None:
         columns = {
@@ -386,7 +413,24 @@ class Database:
         count: int,
         interval: float,
         anonymous: bool = False,
+        additional_recipient_ids: tuple[int, ...] = (),
+        deadline: int | None = None,
+        response_mode: str = "acknowledge",
     ) -> dict[str, Any]:
+        # The alert, recipients, and optional campaign metadata are one write.
+        assert self._conn is not None
+        with self._conn:
+            return self._insert_pingbomb_alert(
+                guild_id, channel_id, created_by_user_id, target_id, count,
+                interval, anonymous, additional_recipient_ids, deadline, response_mode,
+            )
+
+    def _insert_pingbomb_alert(
+        self, guild_id: int, channel_id: int, created_by_user_id: int,
+        target_id: int, count: int, interval: float, anonymous: bool,
+        additional_recipient_ids: tuple[int, ...], deadline: int | None, response_mode: str,
+    ) -> dict[str, Any]:
+        assert self._conn is not None
         row = self._conn.execute("""
             INSERT INTO pingbomb_alerts (
                 guild_id, channel_id, created_by_user_id, target_id,
@@ -407,7 +451,13 @@ class Database:
         )).fetchone()
         alert = dict(row)
         self.add_pingbomb_recipient(alert["id"], target_id)
-        self._conn.commit()
+        for user_id in additional_recipient_ids:
+            self.add_pingbomb_recipient(alert["id"], user_id)
+        if deadline is not None:
+            self._conn.execute(
+                "INSERT INTO alert_campaigns (alert_id, deadline, response_mode) VALUES (?, ?, ?)",
+                (alert["id"], deadline, response_mode),
+            )
         return alert
 
     def add_pingbomb_recipient(self, alert_id: int, user_id: int) -> None:
@@ -463,6 +513,119 @@ class Database:
             "acknowledged": acknowledged,
             "pending": max(0, total - acknowledged),
         }
+
+    def get_pingbomb_recipient_status(
+        self, guild_id: int, operator_id: int, alert_id: int | None = None
+    ) -> tuple[int, str, list[tuple[int, str]], bool, int | None] | None:
+        assert self._conn is not None
+        rows = self._conn.execute("""
+            SELECT a.id, r.user_id, COALESCE(r.coverage_response, r.status) AS response,
+                   COALESCE(c.response_mode, 'acknowledge') AS response_mode,
+                   c.closed_at, c.assigned_user_id
+            FROM pingbomb_alerts a
+            LEFT JOIN pingbomb_recipients r ON r.alert_id = a.id
+            LEFT JOIN alert_campaigns c ON c.alert_id = a.id
+            WHERE a.id = (
+                SELECT id FROM pingbomb_alerts
+                WHERE guild_id = ? AND created_by_user_id = ?
+                  AND message_id IS NOT NULL AND (? IS NULL OR id = ?)
+                ORDER BY id DESC
+                LIMIT 1
+            )
+            ORDER BY r.user_id
+        """, (guild_id, operator_id, alert_id, alert_id)).fetchall()
+        if not rows:
+            return None
+        first = rows[0]
+        recipients = [(row["user_id"], row["response"]) for row in rows if row["user_id"] is not None]
+        return first["id"], first["response_mode"], recipients, first["closed_at"] is not None, first["assigned_user_id"]
+
+    def get_alert_campaign_by_message(
+        self, guild_id: int, channel_id: int, message_id: int
+    ) -> tuple[int, int, str, bool] | None:
+        assert self._conn is not None
+        row = self._conn.execute("""
+            SELECT c.alert_id, c.deadline, c.response_mode, c.closed_at
+            FROM alert_campaigns c
+            JOIN pingbomb_alerts a ON a.id = c.alert_id
+            WHERE a.guild_id = ? AND a.channel_id = ? AND a.message_id = ?
+        """, (guild_id, channel_id, message_id)).fetchone()
+        if row is None:
+            return None
+        return row["alert_id"], row["deadline"], row["response_mode"], row["closed_at"] is not None
+
+    def record_coverage_response(self, alert_id: int, user_id: int, can_cover: bool, now: float) -> bool:
+        # Either reply satisfies acknowledgement metrics and excludes the recipient from follow-ups.
+        assert self._conn is not None
+        with self._conn:
+            cursor = self._conn.execute("""
+                UPDATE pingbomb_recipients
+                SET status = 'acknowledged', acknowledged_at = ?, coverage_response = ?
+                WHERE alert_id = ? AND user_id = ?
+                  AND EXISTS (
+                    SELECT 1 FROM alert_campaigns
+                    WHERE alert_id = ? AND response_mode = 'coverage' AND deadline > ? AND closed_at IS NULL
+                  )
+            """, (now, "can_cover" if can_cover else "cannot_cover", alert_id, user_id, alert_id, now))
+            return cursor.rowcount == 1
+
+    def close_coverage_alert(
+        self, guild_id: int, channel_id: int, operator_id: int, alert_id: int,
+        volunteer_id: int | None, now: int,
+    ) -> int | None:
+        """Save the outcome once and return the message ID for initial publication or retry."""
+        assert self._conn is not None
+        with self._conn:
+            row = self._conn.execute("""
+                UPDATE alert_campaigns
+                SET closed_at = COALESCE(closed_at, :now), assigned_user_id = :volunteer
+                WHERE alert_id = :alert AND response_mode = 'coverage'
+                  AND (closed_at IS NULL OR assigned_user_id IS :volunteer)
+                  AND EXISTS (
+                      SELECT 1 FROM pingbomb_alerts
+                      WHERE id = :alert AND guild_id = :guild AND channel_id = :channel
+                        AND created_by_user_id = :operator AND message_id IS NOT NULL
+                  )
+                  AND (:volunteer IS NULL OR EXISTS (
+                      SELECT 1 FROM pingbomb_recipients
+                      WHERE alert_id = :alert AND user_id = :volunteer AND coverage_response = 'can_cover'
+                  ))
+                RETURNING (SELECT message_id FROM pingbomb_alerts WHERE id = :alert)
+            """, {
+                "guild": guild_id, "channel": channel_id, "operator": operator_id, "alert": alert_id,
+                "volunteer": volunteer_id, "now": now,
+            }).fetchone()
+        return row[0] if row else None
+
+    def claim_alert_followup(
+        self, guild_id: int, channel_id: int, operator_id: int, alert_id: int, now: int,
+    ) -> tuple[int, int, list[int]] | None:
+        assert self._conn is not None
+        with self._conn:
+            row = self._conn.execute("""
+                UPDATE alert_campaigns
+                SET followup_attempted_at = ?
+                WHERE alert_id = ? AND deadline > ? AND followup_attempted_at IS NULL AND closed_at IS NULL
+                  AND EXISTS (
+                    SELECT 1 FROM pingbomb_alerts
+                    WHERE id = ? AND guild_id = ? AND channel_id = ?
+                      AND created_by_user_id = ? AND message_id IS NOT NULL
+                  )
+                  AND EXISTS (
+                    SELECT 1 FROM pingbomb_recipients
+                    WHERE alert_id = ? AND status = 'pending'
+                  )
+                RETURNING deadline, (SELECT message_id FROM pingbomb_alerts WHERE id = ?)
+                    AS original_message_id
+            """, (now, alert_id, now, alert_id, guild_id, channel_id, operator_id, alert_id, alert_id)).fetchone()
+            if row is None:
+                return None
+            recipients = self._conn.execute("""
+                SELECT user_id FROM pingbomb_recipients
+                WHERE alert_id = ? AND status = 'pending'
+                ORDER BY user_id
+            """, (alert_id,)).fetchall()
+            return row["deadline"], row["original_message_id"], [recipient["user_id"] for recipient in recipients]
 
     def get_pingbomb_ack_metrics(self, guild_id: int) -> dict[str, Any]:
         row = self._conn.execute("""
