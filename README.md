@@ -25,7 +25,7 @@ The default `acknowledge` mode asks recipients to confirm they saw a message. Ax
 - Use `/schedule add`, `/schedule list`, and `/schedule cancel` to manage scheduled sessions.
 - Use `/ghostping single` or `/ghostping group` to send a temporary mention.
 
-Run `/help` to post the quick start in the channel, or choose a category for a shorter command list. See the [product vision](docs/vision.md) for the broader direction.
+Run `/help` to share a quick start. Select a command in the guide to open it in Discord’s composer. Anyone can use **Browse help topics** to open a private guide, or choose a `category` when running `/help` to share that topic directly. See the [product vision](docs/vision.md) for the broader direction.
 
 ## Bot Permissions
 

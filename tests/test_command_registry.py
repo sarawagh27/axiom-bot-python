@@ -2,7 +2,7 @@ import os
 import unittest
 from importlib import import_module
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import discord
 from discord import app_commands
@@ -19,9 +19,15 @@ class CommandRegistryTest(unittest.IsolatedAsyncioTestCase):
                 # Use the actual setup hooks without evicting shared modules on bot shutdown.
                 await import_module(name).setup(bot)
 
+            async def sync_commands() -> list[SimpleNamespace]:
+                return [
+                    SimpleNamespace(name=command.name, id=command_id)
+                    for command_id, command in enumerate(bot.tree.get_commands(), start=100)
+                ]
+
             with (
                 patch("bot.client.CONFIG", SimpleNamespace(dev_guild_id=None)),
-                patch.object(bot.tree, "sync", new_callable=AsyncMock) as sync,
+                patch.object(bot.tree, "sync", side_effect=sync_commands) as sync,
                 patch.object(bot, "load_extension", side_effect=load_extension),
             ):
                 await bot.setup_hook()
@@ -60,29 +66,66 @@ class CommandRegistryTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(registered["alert replies"].checks)
 
             send_message = AsyncMock()
-            interaction = SimpleNamespace(response=SimpleNamespace(send_message=send_message))
+            interaction = SimpleNamespace(guild_id=123, response=SimpleNamespace(send_message=send_message))
             utility = bot.get_cog("Utility")
             self.assertIsInstance(utility, UtilityCog)
             await UtilityCog.help_command.callback(utility, interaction)
             self.assertIs(send_message.await_args.kwargs["ephemeral"], False)
             quick_start = send_message.await_args.kwargs["embed"]
             self.assertEqual(
-                [field.name for field in quick_start.fields],
-                ["Find shift coverage", "Start a Pingbomb", "Find more commands"],
+                [(field.name, field.value.splitlines()[0]) for field in quick_start.fields],
+                [
+                    ("Coverage and alerts", f"</alert send:{bot.synced_command_ids['alert']}>"),
+                    ("Pingbomb and ghost pings", f"</pingbomb start:{bot.synced_command_ids['pingbomb']}>"),
+                    ("Bot health", f"</status:{bot.synced_command_ids['status']}>"),
+                    ("Server settings", f"</settings show:{bot.synced_command_ids['settings']}>"),
+                    ("Session admin", f"</admin sessions:{bot.synced_command_ids['admin']}>"),
+                ],
+            )
+            self.assertTrue(all(field.inline for field in quick_start.fields))
+            view = send_message.await_args.kwargs["view"]
+            self.assertTrue(view.is_persistent())
+            self.assertIn(view, bot.persistent_views)
+            (menu,) = view.children
+            choices = UtilityCog.help_command.parameters[0].choices
+            self.assertEqual(
+                [(option.label, option.value) for option in menu.options],
+                [(choice.name, choice.value) for choice in choices if choice.value != "start"],
             )
             advertised = {"help"}
-            for choice in UtilityCog.help_command.parameters[0].choices:
+            for choice in choices:
                 if choice.value == "start":
                     continue
                 await UtilityCog.help_command.callback(utility, interaction, category=choice)
                 self.assertIs(send_message.await_args.kwargs["ephemeral"], False)
                 embed = send_message.await_args.kwargs["embed"]
                 self.assertEqual(embed.title, choice.name)
-                advertised.update(
-                    line.split("`", 2)[1].lstrip("/")
-                    for field in embed.fields for line in field.value.splitlines()
-                )
+                for field in embed.fields:
+                    for line in field.value.splitlines()[::2]:
+                        name = line.removeprefix("</").rsplit(":", 1)[0]
+                        self.assertEqual(line, f"</{name}:{bot.synced_command_ids[name.split()[0]]}>")
+                        advertised.add(name)
             self.assertEqual(advertised, registered.keys())
+
+            original = SimpleNamespace(edit=AsyncMock())
+            reader = SimpleNamespace(
+                guild_id=123, response=SimpleNamespace(send_message=AsyncMock()), message=original,
+            )
+            with patch.object(type(menu), "values", new_callable=PropertyMock, return_value=["sessions"]):
+                await menu.callback(reader)
+            topic = reader.response.send_message.await_args.kwargs
+            self.assertTrue(topic["ephemeral"])
+            self.assertEqual(topic["embed"].title, "Pingbomb and ghost pings")
+            self.assertEqual(
+                [field.name for field in topic["embed"].fields],
+                ["Run a session", "Send disappearing pings", "Schedule a session"],
+            )
+            self.assertIn(f"</pingbomb start:{bot.synced_command_ids['pingbomb']}>", topic["embed"].fields[0].value)
+            original.edit.assert_not_awaited()
+
+            bot.synced_command_guild_id = 123
+            self.assertIn("</alert send:", utility.help_embed("start", 123).fields[0].value)
+            self.assertTrue(utility.help_embed("start", 456).fields[0].value.startswith("`/alert send`"))
 
     async def test_settings_limits_applies_only_supplied_values_in_one_save(self) -> None:
         from cogs.guild_settings import GuildSettingsCog

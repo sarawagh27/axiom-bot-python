@@ -19,6 +19,8 @@ log = logging.getLogger("axiom.client")
 class AxiomBot(commands.Bot):
     def __init__(self, discord_ready: asyncio.Event | None = None) -> None:
         self.discord_ready = discord_ready if discord_ready is not None else asyncio.Event()
+        self.synced_command_ids: dict[str, int] = {}
+        self.synced_command_guild_id: int | None = None
         intents = discord.Intents.default()
         intents.message_content = True
         intents.members = True
@@ -49,11 +51,14 @@ class AxiomBot(commands.Bot):
                 )
 
             self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)
+            synced = await self.tree.sync(guild=guild)
+            self.synced_command_guild_id = guild.id
             log.info("Slash commands synced to dev guild %s", CONFIG.dev_guild_id)
         else:
-            await self.tree.sync()
+            synced = await self.tree.sync()
+            self.synced_command_guild_id = None
             log.info("Slash commands synced globally")
+        self.synced_command_ids = {command.name: command.id for command in synced}
 
     async def on_ready(self) -> None:
         self.discord_ready.set()
