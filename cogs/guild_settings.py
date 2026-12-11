@@ -15,11 +15,9 @@ from discord.ext import commands
 from core.guild_config import GuildConfig, guild_config_manager
 from services.audit_service import audit_service
 from util.discord_ui import (
-    AXIOM_OPS_FOOTER,
     AxiomColor,
     error_text,
     make_embed,
-    status_label,
     success_text,
     watch_text,
 )
@@ -28,18 +26,14 @@ from util.permissions import is_admin
 log = logging.getLogger("axiom.cogs.guild_settings")
 
 
-def _settings_embed(cfg: GuildConfig, guild: discord.Guild) -> discord.Embed:
+def _settings_embed(cfg: GuildConfig) -> discord.Embed:
     """Build a formatted embed showing the current guild config."""
-    embed = make_embed(
-        "Server Controls",
-        f"Operational controls for **{guild.name}**.",
-        footer="Use /settings reset to restore defaults",
-    )
+    embed = make_embed("Server settings")
 
     embed.add_field(
         name="Ping Session Policy",
         value=(
-            f"Status: {status_label('success' if cfg.pingbomb_enabled else 'error')}\n"
+            f"Alerts and pings: {'Enabled' if cfg.pingbomb_enabled else 'Disabled'}\n"
             f"Max count: `{cfg.max_count}`\n"
             f"Interval window: `{cfg.min_interval}s` - `{cfg.max_interval}s`\n"
             f"Cooldown: `{cfg.cooldown_seconds}s`"
@@ -50,7 +44,7 @@ def _settings_embed(cfg: GuildConfig, guild: discord.Guild) -> discord.Embed:
     if cfg.allowed_channel_ids:
         channels = ", ".join(f"<#{cid}>" for cid in cfg.allowed_channel_ids)
     else:
-        channels = "All channels. No channel restriction is active."
+        channels = "All channels"
 
     embed.add_field(name="Allowed Channels", value=channels, inline=False)
     return embed
@@ -74,7 +68,7 @@ class GuildSettingsCog(
     @is_admin()
     async def settings(self, interaction: discord.Interaction) -> None:
         cfg = guild_config_manager.get(interaction.guild_id)
-        embed = _settings_embed(cfg, interaction.guild)
+        embed = _settings_embed(cfg)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="limits", description="Set one or more Pingbomb limits.")
@@ -91,8 +85,8 @@ class GuildSettingsCog(
         min_interval: app_commands.Range[float, 1.0, 30.0] | None = None,
         cooldown: app_commands.Range[int, 10, 3600] | None = None,
     ) -> None:
-        guild_id, guild = interaction.guild_id, interaction.guild
-        if guild_id is None or guild is None:
+        guild_id = interaction.guild_id
+        if guild_id is None:
             return
 
         cfg = guild_config_manager.get(guild_id)
@@ -121,7 +115,7 @@ class GuildSettingsCog(
             )
             cfg = updated
 
-        await interaction.response.send_message(embed=_settings_embed(cfg, guild), ephemeral=True)
+        await interaction.response.send_message(embed=_settings_embed(cfg), ephemeral=True)
 
     @app_commands.command(
         name="toggle",
@@ -146,7 +140,6 @@ class GuildSettingsCog(
             "Setting Updated",
             success_text(f"Controlled ping sessions are now {state} for this server."),
             colour=AxiomColor.SUCCESS if cfg.pingbomb_enabled else AxiomColor.WARNING,
-            footer=AXIOM_OPS_FOOTER,
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -180,7 +173,6 @@ class GuildSettingsCog(
                 f"{', '.join(f'<#{c}>' for c in cfg.allowed_channel_ids)}."
             ),
             colour=AxiomColor.SUCCESS,
-            footer=AXIOM_OPS_FOOTER,
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -220,7 +212,6 @@ class GuildSettingsCog(
             "Channel Removed",
             success_text(msg),
             colour=AxiomColor.WARNING,
-            footer=AXIOM_OPS_FOOTER,
         )
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -237,7 +228,7 @@ class GuildSettingsCog(
         )
 
         cfg = guild_config_manager.get(interaction.guild_id)
-        embed = _settings_embed(cfg, interaction.guild)
+        embed = _settings_embed(cfg)
         embed.title = "Settings Reset"
         embed.description = success_text("Server controls were restored to defaults.")
         embed.colour = discord.Colour.gold()

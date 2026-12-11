@@ -2,22 +2,28 @@
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/sarawagh27/axiom-bot-python/tests.yml?branch=master&label=Tests)](https://github.com/sarawagh27/axiom-bot-python/actions/workflows/tests.yml)
 
-Axiom helps small Discord teams find out who can cover a shift or handle a time-sensitive task. The organizer can see who is available, who declined, and who still needs to reply.
+Axiom helps event hosts, volunteer teams, and gaming communities find someone to cover a shift in Discord. Members answer with one tap. The organizer sees who can help and confirms the handoff on the original request.
 
-## Run a coverage check
+## Try the coverage workflow
 
 Suppose a volunteer drops out of a 7 p.m. event shift. An organizer with **Manage Server** permission can run `/alert send` in an allowed server text channel.
 
 - Set `response` to `coverage` and `message` to `Can you cover event check-in from 7 to 8 p.m.?`
 - Set `due_in_minutes` to `15` and choose up to five people.
 - Axiom posts **Coverage requested**. Recipients click **Can cover** or **Can't cover** and can update their answer until the deadline.
-- Check `/alert replies` for **Can cover**, **Can't cover**, and **Pending**. Only the sender can see the report. Use **Open original alert** to jump to the request, or enter an alert ID to look up an older one.
+- Check `/alert replies` to see who volunteered, who declined, and how much time remains. The private report shows whether a reminder is still available. Use **Open original alert** to jump to the request, or enter an alert ID to look up an older one.
 - Use `/alert remind` with the alert ID in the original channel to remind pending recipients once before the deadline.
 - Run `/alert close` in the original channel. Choose a member who replied **Can cover**, or leave the volunteer blank to close unfilled. The original message shows the outcome and stops accepting replies.
 
-For example, if Sam is available, Jo declines, and Lee hasn't replied, the follow-up mentions only Lee. Confirm Sam with `/alert close alert_id:42 volunteer:@Sam`. The original alert updates to **Coverage confirmed** and shows **Sam is covering this shift**.
+For example, if Sam is available, Jo declines, and Lee hasn’t replied, the reminder mentions only Lee. `/alert close alert_id:42 volunteer:@Sam` confirms Sam on the original post.
 
 The default `acknowledge` mode asks recipients to confirm they saw a message. Axiom records explicit replies. Discord notification delivery and reads are unverified.
+
+## How it works
+
+- **Discord interactions** collect replies with buttons, keep the organizer’s report private, and publish the final assignment on the original request.
+- **SQLite** stores replies, deadlines, and decisions. With persistent storage, Axiom can pick up a coverage request after a restart.
+- **Health checks** expose bot readiness separately from HTTP availability, so operators can tell when the web service is reachable and the Discord connection is down.
 
 ## Pingbomb and ghost pings
 
@@ -25,7 +31,7 @@ The default `acknowledge` mode asks recipients to confirm they saw a message. Ax
 - Use `/schedule add`, `/schedule list`, and `/schedule cancel` to manage scheduled sessions.
 - Use `/ghostping single` or `/ghostping group` to send a temporary mention.
 
-Run `/help` to share a quick start. Select a command in the guide to open it in Discord’s composer. Anyone can use **Browse help topics** to open a private guide, or choose a `category` when running `/help` to share that topic directly. See the [product vision](docs/vision.md) for the broader direction.
+`/help` posts clickable commands. Use **Choose a topic** to browse privately, or add a `category` to share that topic.
 
 ## Bot Permissions
 
@@ -106,10 +112,7 @@ Render requires paid compute to attach a disk. A Free instance's local SQLite
 file is lost on redeploy, restart, or spin-down.
 [Render storage requirements](https://render.com/docs/free#local-files-lost-on-redeploy)
 
-For a pilot, test in a private Discord channel with three volunteers. Collect a
-yes and a no, send one follow-up, then confirm the person who said yes. Check the
-original alert and `/alert replies`. With persistent storage configured, restart
-the test bot and check the same alert ID again.
+Use the [pilot checklist](docs/vision.md#pilot) to test coverage in a private channel.
 
 ## Quality Checks
 
@@ -124,13 +127,9 @@ for pushes and pull requests targeting `master`.
 
 ## Troubleshooting
 
-If Discord shows duplicate slash commands during development, clear stale global commands once while using `DEV_GUILD_ID`:
+If Axiom’s commands appear twice, check its global and server-specific registrations. A production server should use the global commands. Remove stale server-specific registrations from the affected server.
 
-```bash
-python scripts/clear_global_commands.py
-```
-
-Discord can cache slash command changes briefly, so restarting Discord may be needed after cleanup.
+For a separate development bot that uses `DEV_GUILD_ID`, `python scripts/clear_global_commands.py` removes that bot’s global registrations. Reload Discord if the picker still shows cached commands.
 
 Built by [Sara Wagh](https://github.com/sarawagh27).
 

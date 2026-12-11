@@ -30,6 +30,8 @@ class AlertRecipientStatus(NamedTuple):
     assigned_user_id: int | None
     channel_id: int
     message_id: int
+    deadline: int | None
+    followup_attempted: bool
 
 
 class Database:
@@ -531,7 +533,8 @@ class Database:
         rows = self._conn.execute("""
             SELECT a.id, r.user_id, COALESCE(r.coverage_response, r.status) AS response,
                    COALESCE(c.response_mode, 'acknowledge') AS response_mode,
-                   c.closed_at, c.assigned_user_id, a.channel_id, a.message_id
+                   c.closed_at, c.assigned_user_id, a.channel_id, a.message_id,
+                   c.deadline, c.followup_attempted_at
             FROM pingbomb_alerts a
             LEFT JOIN pingbomb_recipients r ON r.alert_id = a.id
             LEFT JOIN alert_campaigns c ON c.alert_id = a.id
@@ -551,6 +554,7 @@ class Database:
         return AlertRecipientStatus(
             first["id"], first["response_mode"], recipients, first["closed_at"] is not None,
             first["assigned_user_id"], first["channel_id"], first["message_id"],
+            first["deadline"], first["followup_attempted_at"] is not None,
         )
 
     def get_alert_campaign_by_message(

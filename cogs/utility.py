@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import platform
 import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
@@ -12,11 +11,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from util.discord_ui import (
-    AXIOM_OPS_FOOTER,
-    AxiomColor,
-    make_embed,
-)
+from util.discord_ui import make_embed
 
 if TYPE_CHECKING:
     from bot.client import AxiomBot
@@ -27,37 +22,35 @@ _START_TIME = time.monotonic()
 
 
 _HELP_TOPICS = {
-    "alerts": ("Coverage and alerts", "Find a volunteer with `response: coverage`.", (
-        ("Start a request", (
-            ("alert send", "Ask who can cover or request an acknowledgement"),
-        )),
-        ("Manage a request", (
-            ("alert replies", "See who replied and open the original alert"),
-            ("alert remind", "Remind only those who still owe a reply"),
-            ("alert close", "Confirm coverage or close unfilled"),
+    "alerts": ("Alerts", "Find shift coverage or ask for a reply.", (
+        ("Send and follow up", (
+            ("alert send", "Set `response` to `coverage` to find a volunteer."),
+            ("alert replies", "See who replied and jump to the alert."),
+            ("alert remind", "Remind people who haven’t replied."),
+            ("alert close", "Confirm a volunteer or close unfilled."),
         )),
     )),
-    "sessions": ("Pingbomb and ghost pings", "Start a session you can pause or stop.", (
-        ("Run a session", (
-            ("pingbomb start", "Start a session with pause and stop buttons"),
-            ("pingbomb status", "Check progress or remaining cooldown"),
+    "sessions": ("Pingbomb", "Run a session or send a ghost ping.", (
+        ("Ping sessions", (
+            ("pingbomb start", "Start a session you can pause or stop."),
+            ("pingbomb status", "Check progress or cooldown."),
         )),
-        ("Send disappearing pings", (
-            ("ghostping single", "Ping one member"),
-            ("ghostping group", "Ping several members"),
+        ("Ghost pings", (
+            ("ghostping single", "Send a disappearing ping to one member."),
+            ("ghostping group", "Send disappearing pings to several members."),
         )),
-        ("Schedule a session", (
-            ("schedule add", "Set up a session for later"),
-            ("schedule list", "See upcoming sessions"),
-            ("schedule cancel", "Cancel a scheduled session"),
+        ("Scheduled pings", (
+            ("schedule add", "Pick a time to start."),
+            ("schedule list", "See what’s scheduled."),
+            ("schedule cancel", "Cancel a scheduled session."),
         )),
     )),
-    "health": ("Bot health", "Check uptime and Discord latency.", (
+    "health": ("Bot status", "See uptime and response time.", (
         ("Check Axiom", (
-            ("status", "See latency, uptime, and active sessions privately"),
+            ("status", "Check uptime, latency, and active sessions."),
         )),
     )),
-    "settings": ("Server settings", "Review allowed channels and ping limits.", (
+    "settings": ("Setup", "Choose channels and ping limits.", (
         ("Channels and limits", (
             ("settings show", "See the current setup"),
             ("settings allow", "Allow Axiom in a channel"),
@@ -69,7 +62,7 @@ _HELP_TOPICS = {
             ("settings reset", "Restore defaults"),
         )),
     )),
-    "admin": ("Session admin", "Review running sessions and cooldowns.", (
+    "admin": ("Session admin", "Stop sessions or clear cooldowns.", (
         ("Active sessions", (
             ("admin sessions", "See all active sessions"),
             ("admin stop", "Stop one member's session"),
@@ -95,10 +88,7 @@ def _command_reference(name: str, command_ids: Mapping[str, int]) -> str:
 
 def _help_embed(topic: str, command_ids: Mapping[str, int]) -> discord.Embed:
     if topic == "start":
-        embed = make_embed(
-            "Axiom Help",
-            "Select a command to open it in chat, or browse a topic privately.",
-        )
+        embed = make_embed("Axiom Help", "Click a command to open it. Pick a topic for private help.")
         for title, summary, sections in _HELP_TOPICS.values():
             _, entries = sections[0]
             first_command, _ = entries[0]
@@ -120,21 +110,27 @@ def _help_embed(topic: str, command_ids: Mapping[str, int]) -> discord.Embed:
 
 
 class HelpTopicsView(discord.ui.View):
-    def __init__(self, cog: UtilityCog) -> None:
-        super().__init__(timeout=None)
+    def __init__(self, cog: UtilityCog, *, private: bool = False) -> None:
+        super().__init__(timeout=900 if private else None)
         self.cog = cog
+        self.private = private
 
     @discord.ui.select(
         custom_id="axiom:help:topic",
-        placeholder="Browse help topics",
+        placeholder="Choose a topic",
         options=[
-            discord.SelectOption(label=title, value=key, description=summary.replace("`", ""))
+            discord.SelectOption(label=title, value=key, description=summary)
             for key, (title, summary, _) in _HELP_TOPICS.items()
         ],
     )
     async def show_topic(self, interaction: discord.Interaction, menu: discord.ui.Select) -> None:
+        embed = self.cog.help_embed(menu.values[0], interaction.guild_id)
+        if self.private:
+            await interaction.response.edit_message(embed=embed)
+            return
+
         await interaction.response.send_message(
-            embed=self.cog.help_embed(menu.values[0], interaction.guild_id), ephemeral=True,
+            embed=embed, view=HelpTopicsView(self.cog, private=True), ephemeral=True,
         )
 
 
@@ -175,7 +171,6 @@ class UtilityCog(commands.Cog, name="Utility"):
     @app_commands.command(name="status", description="View Axiom's runtime status.")
     @app_commands.guild_only()
     async def status(self, interaction: discord.Interaction) -> None:
-        from core.cooldown_manager import cooldown_manager
         from core.session_manager import session_manager
 
         uptime_s = int(time.monotonic() - _START_TIME)
@@ -183,23 +178,10 @@ class UtilityCog(commands.Cog, name="Utility"):
             sess for sess in session_manager.active_sessions()
             if sess.guild_id == interaction.guild_id
         ])
-        active_cooldowns = len([
-            (key, _) for (key, _) in cooldown_manager.all_active()
-            if key[0] == interaction.guild_id
-        ])
-
-        embed = make_embed(
-            "Runtime Status",
-            "Local bot runtime and current guild workload.",
-            colour=AxiomColor.PRIMARY,
-            footer=AXIOM_OPS_FOOTER,
-        )
+        embed = make_embed("Bot status")
         embed.add_field(name="Uptime", value=_duration_parts(uptime_s), inline=True)
         embed.add_field(name="Latency", value=f"{round(self.bot.latency * 1000)}ms", inline=True)
-        embed.add_field(name="Guilds", value=str(len(self.bot.guilds)), inline=True)
         embed.add_field(name="Active Sessions", value=str(active_sessions), inline=True)
-        embed.add_field(name="Active Cooldowns", value=str(active_cooldowns), inline=True)
-        embed.add_field(name="Python", value=platform.python_version(), inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="help", description="Open Axiom's command guide.")

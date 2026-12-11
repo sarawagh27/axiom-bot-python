@@ -21,7 +21,6 @@ from services.operational_events import (
 )
 from ui.pingbomb_view import PingbombView
 from util.discord_ui import (
-    AXIOM_OPS_FOOTER,
     error_text,
     make_embed,
     status_label,
@@ -168,18 +167,12 @@ class PingbombCog(
         )
 
         view = PingbombView(session=session, invoker_id=user_id, alert_id=alert["id"])
-        embed = make_embed(
-            "Ping Session Started",
-            "A controlled session is now running.",
-            status="watch",
-            footer=AXIOM_OPS_FOOTER,
-        )
+        embed = make_embed("Pingbomb started")
         embed.add_field(name="Target", value=target.mention, inline=True)
         embed.add_field(name="Cadence", value=f"{count} ping(s), {interval}s apart", inline=True)
         embed.add_field(name="Alert ID", value=str(alert["id"]), inline=True)
         PingbombView.apply_acknowledgement_field(embed, db.get_pingbomb_ack_summary(alert["id"]))
-        embed.add_field(name="Controls", value="Use the buttons below to pause or stop.", inline=False)
-        embed.set_footer(text="Axiom Operations | Anonymous session" if anonymous else f"Axiom Operations | Started by {interaction.user.display_name}")
+        embed.set_footer(text="Anonymous session" if anonymous else f"Started by {interaction.user.display_name}")
         await interaction.response.send_message(embed=embed, view=view)
         message = await interaction.original_response()
         db.set_pingbomb_alert_message(alert["id"], message.id)
@@ -208,7 +201,7 @@ class PingbombCog(
             await interaction.response.send_message(msg, ephemeral=True)
             return
 
-        embed = make_embed("Session Status", "Current ping session state.", footer=AXIOM_OPS_FOOTER)
+        embed = make_embed("Session status")
         embed.add_field(name="State", value=status_label(session.state.name.lower()), inline=True)
         embed.add_field(name="Target", value=f"<@{session.target_id}>", inline=True)
         embed.add_field(name="Progress", value=f"{session.pings_sent} / {session.count}", inline=True)

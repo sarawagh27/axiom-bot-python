@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Iterable
+from collections.abc import Iterable
 
 import discord
 
@@ -14,10 +14,6 @@ class AxiomColor:
     WARNING = discord.Colour.from_rgb(201, 144, 58)
     DANGER = discord.Colour.from_rgb(196, 73, 73)
     NEUTRAL = discord.Colour.from_rgb(98, 110, 128)
-
-
-AXIOM_FOOTER = "Axiom | Discord operations"
-AXIOM_OPS_FOOTER = "Axiom Operations | Intelligence layer"
 
 
 STATUS_BADGES = {
@@ -81,16 +77,16 @@ def make_embed(
     *,
     colour: discord.Colour | None = None,
     status: str | None = None,
-    footer: str = AXIOM_FOOTER,
+    footer: str | None = None,
 ) -> discord.Embed:
     prefix = f"{badge(status)} " if status else ""
     embed = discord.Embed(
         title=f"{prefix}{title}",
         description=description,
         colour=colour or (severity_colour(status) if status else AxiomColor.PRIMARY),
-        timestamp=discord.utils.utcnow(),
     )
-    embed.set_footer(text=footer)
+    if footer is not None:
+        embed.set_footer(text=footer)
     return embed
 
 
@@ -127,7 +123,7 @@ def watch_text(message: str) -> str:
     return f"[WATCH] {message}"
 
 
-def compact_timestamp(timestamp: float | int | None) -> str:
+def compact_timestamp(timestamp: float | None) -> str:
     if not timestamp:
         return "Never"
     return f"<t:{int(timestamp)}:R>"

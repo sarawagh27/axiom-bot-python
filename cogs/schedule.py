@@ -16,11 +16,9 @@ from core.guild_config import guild_config_manager
 from core.pingbomb_engine import PingbombEngine
 from core.session_manager import session_manager
 from util.discord_ui import (
-    AXIOM_OPS_FOOTER,
     AxiomColor,
     error_text,
     make_embed,
-    status_label,
     success_text,
     watch_text,
 )
@@ -155,7 +153,6 @@ class ScheduleCog(
                 f"`{format_duration(seconds)}`."
             ),
             colour=AxiomColor.SUCCESS,
-            footer=AXIOM_OPS_FOOTER,
         )
         embed.add_field(
             name="Session Plan",
@@ -231,8 +228,7 @@ class ScheduleCog(
 
         embed = make_embed(
             "Scheduled Sessions",
-            f"{status_label('watch')} {len(jobs)} pending session(s) in the queue.",
-            footer=AXIOM_OPS_FOOTER,
+            f"{len(jobs)} scheduled",
         )
         now = time.monotonic()
         for job in jobs:

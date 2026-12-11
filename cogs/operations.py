@@ -265,7 +265,6 @@ class OperationsCog(commands.Cog, name="Operations"):
                 value=format_recommendations(overview["recommendations"]),
                 inline=False,
             )
-            embed.set_footer(text="Axiom Operations | Proactive anomaly alert")
             try:
                 await channel.send(embed=embed)
             except discord.HTTPException:
@@ -384,7 +383,6 @@ class OperationsCog(commands.Cog, name="Operations"):
             value=format_recommendations(overview["recommendations"]),
             inline=False,
         )
-        embed.set_footer(text="Axiom Operations | Calm status from operational telemetry")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _send_anomalies(
@@ -462,7 +460,6 @@ class OperationsCog(commands.Cog, name="Operations"):
             inline=False,
         )
 
-        embed.set_footer(text="Axiom Operations | Explainable anomaly detection")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @ops.command(
@@ -577,7 +574,6 @@ class OperationsCog(commands.Cog, name="Operations"):
             inline=False,
         )
 
-        embed.set_footer(text="Axiom Operations | Incident lifecycle backed by telemetry links")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @ops.command(
@@ -716,7 +712,6 @@ class OperationsCog(commands.Cog, name="Operations"):
             value=format_recommendations(overview["recommendations"]),
             inline=False,
         )
-        embed.set_footer(text="Axiom Operations | Discord-first operational report")
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(

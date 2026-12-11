@@ -8,7 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from util.discord_ui import AXIOM_OPS_FOOTER, make_embed
+from util.discord_ui import make_embed
 
 log = logging.getLogger("axiom.cogs.stats")
 
@@ -43,7 +43,6 @@ class StatsCog(commands.Cog, name="Stats"):
             embed = make_embed(
                 "Usage Profile",
                 f"{user.display_name} activity in this server.",
-                footer=AXIOM_OPS_FOOTER,
             )
             embed.set_thumbnail(url=user.display_avatar.url)
             embed.add_field(name="Commands", value=f"**{data['total_uses']}**", inline=True)
@@ -68,7 +67,6 @@ class StatsCog(commands.Cog, name="Stats"):
             embed = make_embed(
                 "Server Usage",
                 f"{interaction.guild.name} command and ping activity.",
-                footer=AXIOM_OPS_FOOTER,
             )
             embed.add_field(name="Commands", value=f"**{data['total_uses']}**", inline=True)
             embed.add_field(name="Pings", value=f"**{data['total_pings']}**", inline=True)

@@ -32,7 +32,6 @@ from services.reminders import (
     timezone_view,
 )
 from util.discord_ui import (
-    AXIOM_OPS_FOOTER,
     AxiomColor,
     bullet_list,
     error_text,
@@ -396,7 +395,6 @@ class CommunityCog(commands.Cog, name="Community"):
             "Server Profile",
             f"{guild.name} at a glance.",
             colour=AxiomColor.PRIMARY,
-            footer=AXIOM_OPS_FOOTER,
         )
         if guild.icon:
             embed.set_thumbnail(url=guild.icon.url)
@@ -432,7 +430,6 @@ class CommunityCog(commands.Cog, name="Community"):
             "User Profile",
             _user_label(member),
             colour=member.colour if member.colour.value else AxiomColor.PRIMARY,
-            footer=AXIOM_OPS_FOOTER,
         )
         embed.set_thumbnail(url=member.display_avatar.url)
         embed.add_field(name="Joined", value=f"<t:{int(member.joined_at.timestamp())}:R>" if member.joined_at else "Unknown", inline=True)

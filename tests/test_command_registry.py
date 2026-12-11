@@ -72,13 +72,15 @@ class CommandRegistryTest(unittest.IsolatedAsyncioTestCase):
             await UtilityCog.help_command.callback(utility, interaction)
             self.assertIs(send_message.await_args.kwargs["ephemeral"], False)
             quick_start = send_message.await_args.kwargs["embed"]
+            self.assertIsNone(quick_start.footer.text)
+            self.assertIsNone(quick_start.timestamp)
             self.assertEqual(
                 [(field.name, field.value.splitlines()[0]) for field in quick_start.fields],
                 [
-                    ("Coverage and alerts", f"</alert send:{bot.synced_command_ids['alert']}>"),
-                    ("Pingbomb and ghost pings", f"</pingbomb start:{bot.synced_command_ids['pingbomb']}>"),
-                    ("Bot health", f"</status:{bot.synced_command_ids['status']}>"),
-                    ("Server settings", f"</settings show:{bot.synced_command_ids['settings']}>"),
+                    ("Alerts", f"</alert send:{bot.synced_command_ids['alert']}>"),
+                    ("Pingbomb", f"</pingbomb start:{bot.synced_command_ids['pingbomb']}>"),
+                    ("Bot status", f"</status:{bot.synced_command_ids['status']}>"),
+                    ("Setup", f"</settings show:{bot.synced_command_ids['settings']}>"),
                     ("Session admin", f"</admin sessions:{bot.synced_command_ids['admin']}>"),
                 ],
             )
@@ -100,6 +102,8 @@ class CommandRegistryTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(send_message.await_args.kwargs["ephemeral"], False)
                 embed = send_message.await_args.kwargs["embed"]
                 self.assertEqual(embed.title, choice.name)
+                self.assertIsNone(embed.footer.text)
+                self.assertIsNone(embed.timestamp)
                 for field in embed.fields:
                     for line in field.value.splitlines()[::2]:
                         name = line.removeprefix("</").rsplit(":", 1)[0]
@@ -115,13 +119,26 @@ class CommandRegistryTest(unittest.IsolatedAsyncioTestCase):
                 await menu.callback(reader)
             topic = reader.response.send_message.await_args.kwargs
             self.assertTrue(topic["ephemeral"])
-            self.assertEqual(topic["embed"].title, "Pingbomb and ghost pings")
+            self.assertEqual(topic["embed"].title, "Pingbomb")
             self.assertEqual(
                 [field.name for field in topic["embed"].fields],
-                ["Run a session", "Send disappearing pings", "Schedule a session"],
+                ["Ping sessions", "Ghost pings", "Scheduled pings"],
             )
             self.assertIn(f"</pingbomb start:{bot.synced_command_ids['pingbomb']}>", topic["embed"].fields[0].value)
             original.edit.assert_not_awaited()
+
+            private_view = topic["view"]
+            self.assertIsNot(private_view, view)
+            self.assertTrue(view.is_persistent())
+            (private_menu,) = private_view.children
+            private_reader = SimpleNamespace(
+                guild_id=123, response=SimpleNamespace(edit_message=AsyncMock(), send_message=AsyncMock()),
+            )
+            with patch.object(type(private_menu), "values", new_callable=PropertyMock, return_value=["alerts"]):
+                await private_menu.callback(private_reader)
+            private_reader.response.edit_message.assert_awaited_once()
+            self.assertEqual(private_reader.response.edit_message.await_args.kwargs["embed"].title, "Alerts")
+            private_reader.response.send_message.assert_not_awaited()
 
             bot.synced_command_guild_id = 123
             self.assertIn("</alert send:", utility.help_embed("start", 123).fields[0].value)
@@ -150,3 +167,7 @@ class CommandRegistryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((updated.max_count, updated.min_interval, updated.cooldown_seconds), (10, 3, 120))
         self.assertEqual((original.max_count, original.min_interval, original.cooldown_seconds), (20, 3, 60))
         self.assertTrue(send_message.await_args.kwargs["ephemeral"])
+        embed = send_message.await_args.kwargs["embed"]
+        self.assertIsNone(embed.footer.text)
+        self.assertIsNone(embed.timestamp)
+        self.assertIn("Cooldown: `120s`", embed.fields[0].value)

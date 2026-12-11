@@ -11,7 +11,7 @@ from discord.ext import commands
 from core.cooldown_manager import cooldown_manager
 from core.session_manager import session_manager
 from services.audit_service import audit_service
-from util.discord_ui import AXIOM_OPS_FOOTER, make_embed, success_text
+from util.discord_ui import make_embed, success_text
 from util.permissions import is_admin
 from util.time_utils import format_duration
 
@@ -47,7 +47,6 @@ class AdminCog(
         embed = make_embed(
             "Active Sessions",
             f"Tracking **{len(sessions)}** active session(s).",
-            footer=AXIOM_OPS_FOOTER,
         )
         for session in sessions:
             embed.add_field(

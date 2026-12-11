@@ -153,7 +153,7 @@ class AlertsCog(
         alert_id = alert["id"]
         if response == "coverage":
             embed = make_embed(
-                "Coverage requested", message, colour=AxiomColor.WARNING, footer=f"Axiom · Alert #{alert_id}",
+                "Coverage requested", message, colour=AxiomColor.WARNING, footer=f"Alert #{alert_id}",
             )
         else:
             embed = make_embed(f"Alert #{alert_id}", message)
@@ -199,7 +199,7 @@ class AlertsCog(
             embed = message.embeds[0].copy() if message.embeds else make_embed("Coverage request")
             embed.title = "Coverage confirmed" if volunteer_id is not None else "Coverage closed unfilled"
             embed.colour = AxiomColor.SUCCESS if volunteer_id is not None else AxiomColor.NEUTRAL
-            embed.set_footer(text=f"Axiom · Alert #{alert_id}")
+            embed.set_footer(text=f"Alert #{alert_id}")
             for index, field in enumerate(embed.fields):
                 if field.name in ("Respond by", "Coverage outcome"):
                     embed.set_field_at(index, name="Coverage outcome", value=outcome, inline=False)
@@ -284,10 +284,16 @@ class AlertsCog(
         coverage = result.response_mode == "coverage"
         action = "responded" if coverage else "acknowledged"
         title = "Coverage replies" if coverage else f"Alert #{result.alert_id}"
+        deadline = result.deadline
+        expired = deadline is not None and time.time() >= deadline
+        summary = f"{responded} of {len(recipients)} recipients {action}."
+        if deadline is not None and not result.closed:
+            deadline_label = "Replies closed" if expired else "Reply deadline"
+            summary += f"\n{deadline_label} <t:{deadline}:R> · <t:{deadline}:f>"
         embed = make_embed(
             title,
-            f"{responded} of {len(recipients)} recipients {action}.",
-            footer=f"Axiom · Alert #{result.alert_id}",
+            summary,
+            footer=f"Alert #{result.alert_id}",
         )
         if result.closed:
             outcome = f"<@{assigned_user_id}> is covering this shift." if assigned_user_id is not None else "Closed unfilled."
@@ -296,12 +302,20 @@ class AlertsCog(
             (("Can cover", "can_cover"), ("Can't cover", "cannot_cover"))
             if coverage else (("Acknowledged", "acknowledged"),)
         )
-        for label, status in (*groups, ("Pending", "pending")):
+        pending_label = "No reply" if expired or result.closed else "Pending"
+        for label, status in (*groups, (pending_label, "pending")):
             people = [f"<@{user_id}>" for user_id, response in recipients if response == status]
             listed = ", ".join(people[:35]) or "None"
             if len(people) > 35:
                 listed += f" and {len(people) - 35} more"
             embed.add_field(name=label, value=listed, inline=False)
+        if deadline is not None and not expired and not result.closed and responded < len(recipients):
+            reminder = (
+                "A reminder was already attempted."
+                if result.followup_attempted
+                else f"Run `/alert remind alert_id:{result.alert_id}` in the original channel."
+            )
+            embed.add_field(name="Remind pending recipients", value=reminder, inline=False)
         if coverage and not result.closed:
             close_command = f"`/alert close alert_id:{result.alert_id}`"
             if any(response == "can_cover" for _, response in recipients):
