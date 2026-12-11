@@ -1,6 +1,6 @@
 import os
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 
 os.environ.setdefault("DISCORD_TOKEN", "test-token")
 
@@ -74,7 +74,7 @@ class Phase1CommandRegistrationTest(unittest.TestCase):
             for command in UtilityCog.__cog_app_commands__
         }
 
-        self.assertEqual({"ping", "status", "help"}, command_names)
+        self.assertEqual({"status", "help"}, command_names)
 
     def test_ops_group_has_phase1_subcommands(self) -> None:
         ops_group = next(

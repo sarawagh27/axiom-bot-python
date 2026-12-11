@@ -11,7 +11,6 @@ _EXTENSIONS = (
     "cogs.alerts",
     "cogs.ghostping",
     "cogs.guild_settings",
-    "cogs.massghost",
     "cogs.pingbomb",
     "cogs.schedule",
     "cogs.utility",

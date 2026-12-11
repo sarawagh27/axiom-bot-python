@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Optional
 
 import discord
 from discord import app_commands
@@ -18,6 +17,7 @@ from core.pingbomb_engine import PingbombEngine
 from core.session_manager import session_manager
 from util.discord_ui import (
     AXIOM_OPS_FOOTER,
+    AxiomColor,
     error_text,
     make_embed,
     status_label,
@@ -52,11 +52,15 @@ class ScheduledJob:
         self.interval = interval
         self.fire_at = fire_at
         self.anonymous = anonymous
-        self.task: Optional[asyncio.Task] = None
+        self.task: asyncio.Task | None = None
         self.cancelled = False
 
 
-class ScheduleCog(commands.Cog, name="Schedule"):
+@app_commands.guild_only()
+class ScheduleCog(
+    commands.GroupCog, name="Schedule", group_name="schedule",
+    group_description="Schedule a Pingbomb and manage upcoming sessions.",
+):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self._engine = PingbombEngine(bot)
@@ -68,7 +72,7 @@ class ScheduleCog(commands.Cog, name="Schedule"):
         return f"{guild_id}-{self._counter}"
 
     @app_commands.command(
-        name="schedule_pingbomb",
+        name="add",
         description="Schedule a controlled ping session.",
     )
     @app_commands.describe(
@@ -78,7 +82,6 @@ class ScheduleCog(commands.Cog, name="Schedule"):
         interval="Seconds between pings (1-60)",
         anonymous="Hide your identity (default: False)",
     )
-    @app_commands.guild_only()
     async def schedule_pingbomb(
         self,
         interaction: discord.Interaction,
@@ -151,7 +154,7 @@ class ScheduleCog(commands.Cog, name="Schedule"):
                 f"Controlled ping session for {target.mention} starts in "
                 f"`{format_duration(seconds)}`."
             ),
-            kind="success",
+            colour=AxiomColor.SUCCESS,
             footer=AXIOM_OPS_FOOTER,
         )
         embed.add_field(
@@ -175,11 +178,10 @@ class ScheduleCog(commands.Cog, name="Schedule"):
         )
 
     @app_commands.command(
-        name="schedule_cancel",
+        name="cancel",
         description="[Admin] Cancel a scheduled ping session by job ID.",
     )
     @app_commands.describe(job_id="The job ID shown when the session was scheduled")
-    @app_commands.guild_only()
     @is_admin()
     async def schedule_cancel(
         self, interaction: discord.Interaction, job_id: str
@@ -205,10 +207,9 @@ class ScheduleCog(commands.Cog, name="Schedule"):
         log.info("Job %s cancelled by admin %s", job_id, interaction.user.id)
 
     @app_commands.command(
-        name="schedule_list",
+        name="list",
         description="List pending scheduled ping sessions.",
     )
-    @app_commands.guild_only()
     async def schedule_list(self, interaction: discord.Interaction) -> None:
         is_admin_user = interaction.user.guild_permissions.administrator
 
@@ -231,7 +232,6 @@ class ScheduleCog(commands.Cog, name="Schedule"):
         embed = make_embed(
             "Scheduled Sessions",
             f"{status_label('watch')} {len(jobs)} pending session(s) in the queue.",
-            kind="ops",
             footer=AXIOM_OPS_FOOTER,
         )
         now = time.monotonic()
@@ -291,8 +291,8 @@ class ScheduleCog(commands.Cog, name="Schedule"):
 
         except asyncio.CancelledError:
             log.info("Scheduled job %s cancelled", job.job_id)
-        except Exception as exc:
-            log.exception("Scheduled job %s error: %s", job.job_id, exc)
+        except Exception:
+            log.exception("Scheduled job %s failed", job.job_id)
         finally:
             self._jobs.pop(job.job_id, None)
 

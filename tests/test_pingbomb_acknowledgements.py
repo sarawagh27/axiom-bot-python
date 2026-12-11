@@ -11,8 +11,7 @@ os.environ.setdefault("DISCORD_TOKEN", "test-token")
 
 import core.database as database_module  # noqa: E402
 from cogs.alerts import AlertAcknowledgementView, AlertsCog, CoverageResponseView  # noqa: E402
-from cogs.pingbomb import PingbombCog  # noqa: E402
-from core.database import Database  # noqa: E402
+from core.database import AlertRecipientStatus, Database  # noqa: E402
 
 
 class PingbombAcknowledgementStorageTest(unittest.TestCase):
@@ -87,11 +86,11 @@ class PingbombAcknowledgementStorageTest(unittest.TestCase):
         self.db.connect()
         self.assertEqual(
             self.db.get_pingbomb_recipient_status(123, 789),
-            (latest, "acknowledge", [(101, "pending"), (102, "acknowledged")], False, None),
+            (latest, "acknowledge", [(101, "pending"), (102, "acknowledged")], False, None, 456, 1002),
         )
         self.assertEqual(
             self.db.get_pingbomb_recipient_status(123, 789, older),
-            (older, "acknowledge", [(101, "pending")], False, None),
+            (older, "acknowledge", [(101, "pending")], False, None, 456, 1001),
         )
         self.assertIsNone(self.db.get_pingbomb_recipient_status(123, 789, unsent))
         self.assertIsNone(self.db.get_pingbomb_recipient_status(999, 789, latest))
@@ -133,7 +132,7 @@ class PingbombAcknowledgementStorageTest(unittest.TestCase):
         self.assertEqual(self.db.get_alert_campaign_by_message(123, 456, 1001), (alert_id, 2000, "coverage", False))
         self.assertEqual(
             self.db.get_pingbomb_recipient_status(123, 789, alert_id),
-            (alert_id, "coverage", [(101, "can_cover"), (102, "cannot_cover"), (103, "pending")], False, None),
+            (alert_id, "coverage", [(101, "can_cover"), (102, "cannot_cover"), (103, "pending")], False, None, 456, 1001),
         )
         self.assertEqual(self.db.claim_alert_followup(123, 456, 789, alert_id, 1700), (2000, 1001, [103]))
         self.assertIsNone(self.db.close_coverage_alert(123, 456, 999, alert_id, 101, 1800))
@@ -149,7 +148,7 @@ class PingbombAcknowledgementStorageTest(unittest.TestCase):
         self.db.connect()
         self.assertEqual(
             self.db.get_pingbomb_recipient_status(123, 789, alert_id),
-            (alert_id, "coverage", [(101, "can_cover"), (102, "cannot_cover"), (103, "can_cover")], True, 101),
+            (alert_id, "coverage", [(101, "can_cover"), (102, "cannot_cover"), (103, "can_cover")], True, 101, 456, 1001),
         )
         self.assertEqual(self.db.close_coverage_alert(123, 456, 789, alert_id, 101, 2100), 1001)
 
@@ -186,7 +185,7 @@ class PingbombAcknowledgementStorageTest(unittest.TestCase):
         self.assertEqual(self.db.get_alert_campaign_by_message(123, 456, 1001), (alert_id, 2000, "acknowledge", False))
         self.assertEqual(
             self.db.get_pingbomb_recipient_status(123, 789, alert_id),
-            (alert_id, "acknowledge", [(101, "acknowledged")], False, None),
+            (alert_id, "acknowledge", [(101, "acknowledged")], False, None, 456, 1001),
         )
         self.assertFalse(self.db.record_coverage_response(alert_id, 101, True, 1500))
         self.assertIsNone(self.db.close_coverage_alert(123, 456, 789, alert_id, None, 1500))
@@ -224,6 +223,8 @@ class AlertStatusCommandTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(edit["view"])
         self.assertEqual(edit["allowed_mentions"].to_dict(), {"parse": []})
         self.assertEqual(edit["embed"].description, "Can you cover check-in?")
+        self.assertEqual(edit["embed"].title, "Coverage confirmed")
+        self.assertEqual(edit["embed"].footer.text, "Axiom · Alert #42")
         self.assertEqual(
             [(field.name, field.value) for field in edit["embed"].fields],
             [("Coverage outcome", "<@101> is covering this shift.")],
@@ -236,16 +237,21 @@ class AlertStatusCommandTest(unittest.IsolatedAsyncioTestCase):
             response=SimpleNamespace(send_message=send_message),
         )
         with patch(
-            "cogs.pingbomb.db.get_pingbomb_recipient_status",
-            return_value=(42, "acknowledge", [(101, "pending"), (102, "acknowledged")], False, None),
+            "cogs.alerts.db.get_pingbomb_recipient_status",
+            return_value=AlertRecipientStatus(
+                42, "acknowledge", [(101, "pending"), (102, "acknowledged")], False, None, 456, 1001,
+            ),
         ) as lookup:
-            await PingbombCog.alert_status.callback(None, interaction, 42)
+            await AlertsCog.alert_status.callback(None, interaction, 42)
 
         lookup.assert_called_once_with(123, 789, 42)
         send_message.assert_awaited_once()
         response = send_message.await_args.kwargs
         self.assertTrue(response["ephemeral"])
         self.assertEqual(response["allowed_mentions"].to_dict(), {"parse": []})
+        link = response["view"].children[0]
+        self.assertEqual(link.label, "Open original alert")
+        self.assertEqual(link.url, "https://discord.com/channels/123/456/1001")
         self.assertEqual(
             [(field.name, field.value) for field in response["embed"].fields],
             [("Acknowledged", "<@102>"), ("Pending", "<@101>")],
@@ -258,10 +264,12 @@ class AlertStatusCommandTest(unittest.IsolatedAsyncioTestCase):
             response=SimpleNamespace(send_message=send_message),
         )
         with patch(
-            "cogs.pingbomb.db.get_pingbomb_recipient_status",
-            return_value=(42, "coverage", [(101, "can_cover"), (102, "cannot_cover"), (103, "pending")], True, 101),
+            "cogs.alerts.db.get_pingbomb_recipient_status",
+            return_value=AlertRecipientStatus(
+                42, "coverage", [(101, "can_cover"), (102, "cannot_cover"), (103, "pending")], True, 101, 456, 1001,
+            ),
         ):
-            await PingbombCog.alert_status.callback(None, interaction, 42)
+            await AlertsCog.alert_status.callback(None, interaction, 42)
 
         response = send_message.await_args.kwargs
         self.assertTrue(response["ephemeral"])
@@ -273,6 +281,28 @@ class AlertStatusCommandTest(unittest.IsolatedAsyncioTestCase):
                 ("Can cover", "<@101>"), ("Can't cover", "<@102>"), ("Pending", "<@103>"),
             ],
         )
+
+    async def test_open_coverage_status_explains_how_to_close(self) -> None:
+        for reply, guidance in (
+            ("can_cover", "select an available volunteer"),
+            ("pending", "To close unfilled"),
+        ):
+            with self.subTest(reply=reply):
+                send_message = AsyncMock()
+                interaction = SimpleNamespace(
+                    guild_id=123, user=SimpleNamespace(id=789),
+                    response=SimpleNamespace(send_message=send_message),
+                )
+                with patch(
+                    "cogs.alerts.db.get_pingbomb_recipient_status",
+                    return_value=AlertRecipientStatus(42, "coverage", [(101, reply)], False, None, 456, 1001),
+                ):
+                    await AlertsCog.alert_status.callback(None, interaction)
+
+                field = send_message.await_args.kwargs["embed"].fields[-1]
+                self.assertEqual(field.name, "Close this request")
+                self.assertIn("/alert close alert_id:42", field.value)
+                self.assertIn(guidance, field.value)
 
     async def test_group_alert_limits_mentions_to_selected_members(self) -> None:
         channel = MagicMock(spec=discord.TextChannel)
@@ -305,6 +335,8 @@ class AlertStatusCommandTest(unittest.IsolatedAsyncioTestCase):
         store.set_pingbomb_alert_message.assert_called_once_with(42, 1001)
         self.assertEqual(send_message.await_args.args, ("<@101> <@102>",))
         self.assertIsInstance(send_message.await_args.kwargs["view"], CoverageResponseView)
+        self.assertEqual(send_message.await_args.kwargs["embed"].title, "Coverage requested")
+        self.assertEqual(send_message.await_args.kwargs["embed"].footer.text, "Axiom · Alert #42")
         self.assertEqual(
             send_message.await_args.kwargs["allowed_mentions"].to_dict(),
             {"users": [101, 102], "parse": []},
@@ -337,10 +369,12 @@ class AlertStatusCommandTest(unittest.IsolatedAsyncioTestCase):
             store.record_coverage_response.return_value = True
             await view.can_cover.callback(interaction)
             store.record_coverage_response.assert_called_with(42, 101, True, 1500)
-            send_message.assert_awaited_with("Recorded: Can cover.", ephemeral=True)
+            send_message.assert_awaited_with(
+                "You're marked as available. The organizer will confirm who is covering.", ephemeral=True,
+            )
             await view.cannot_cover.callback(interaction)
             store.record_coverage_response.assert_called_with(42, 101, False, 1500)
-            send_message.assert_awaited_with("Recorded: Can't cover.", ephemeral=True)
+            send_message.assert_awaited_with("You're marked as unavailable.", ephemeral=True)
 
     async def test_followup_links_to_original_and_only_mentions_pending_members(self) -> None:
         channel = MagicMock(spec=discord.TextChannel)

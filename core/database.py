@@ -11,7 +11,7 @@ import logging
 import os
 import sqlite3
 import time
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from config import CONFIG
 from core.telemetry import EventName, EventSeverity, TelemetryEvent
@@ -20,6 +20,16 @@ from core.telemetry.events import legacy_aliases_for
 log = logging.getLogger("axiom.database")
 
 _DB_PATH = os.getenv("AXIOM_DB_PATH") or os.path.join("data", "axiom.db")
+
+
+class AlertRecipientStatus(NamedTuple):
+    alert_id: int
+    response_mode: str
+    recipients: list[tuple[int, str]]
+    closed: bool
+    assigned_user_id: int | None
+    channel_id: int
+    message_id: int
 
 
 class Database:
@@ -516,12 +526,12 @@ class Database:
 
     def get_pingbomb_recipient_status(
         self, guild_id: int, operator_id: int, alert_id: int | None = None
-    ) -> tuple[int, str, list[tuple[int, str]], bool, int | None] | None:
+    ) -> AlertRecipientStatus | None:
         assert self._conn is not None
         rows = self._conn.execute("""
             SELECT a.id, r.user_id, COALESCE(r.coverage_response, r.status) AS response,
                    COALESCE(c.response_mode, 'acknowledge') AS response_mode,
-                   c.closed_at, c.assigned_user_id
+                   c.closed_at, c.assigned_user_id, a.channel_id, a.message_id
             FROM pingbomb_alerts a
             LEFT JOIN pingbomb_recipients r ON r.alert_id = a.id
             LEFT JOIN alert_campaigns c ON c.alert_id = a.id
@@ -538,7 +548,10 @@ class Database:
             return None
         first = rows[0]
         recipients = [(row["user_id"], row["response"]) for row in rows if row["user_id"] is not None]
-        return first["id"], first["response_mode"], recipients, first["closed_at"] is not None, first["assigned_user_id"]
+        return AlertRecipientStatus(
+            first["id"], first["response_mode"], recipients, first["closed_at"] is not None,
+            first["assigned_user_id"], first["channel_id"], first["message_id"],
+        )
 
     def get_alert_campaign_by_message(
         self, guild_id: int, channel_id: int, message_id: int

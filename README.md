@@ -6,26 +6,26 @@ Axiom helps small Discord teams find out who can cover a shift or handle a time-
 
 ## Run a coverage check
 
-Suppose a volunteer drops out of a 7 p.m. event shift. An organizer with **Manage Server** permission can run `/alert` in an allowed server text channel.
+Suppose a volunteer drops out of a 7 p.m. event shift. An organizer with **Manage Server** permission can run `/alert send` in an allowed server text channel.
 
 - Set `response` to `coverage` and `message` to `Can you cover event check-in from 7 to 8 p.m.?`
 - Set `due_in_minutes` to `15` and choose up to five people.
-- Recipients click **Can cover** or **Can't cover**. They can update their answer until the deadline.
-- Check `/alert_status` for **Can cover**, **Can't cover**, and **Pending**. Only the sender can see the report. Enter the alert ID to look up an older alert.
-- Use `/alert_follow_up` with the alert ID in the original channel to remind pending recipients once before the deadline.
-- Run `/alert_close` in the original channel. Choose a member who replied **Can cover**, or leave the volunteer blank to close unfilled. The original message shows the outcome and stops accepting replies.
+- Axiom posts **Coverage requested**. Recipients click **Can cover** or **Can't cover** and can update their answer until the deadline.
+- Check `/alert replies` for **Can cover**, **Can't cover**, and **Pending**. Only the sender can see the report. Use **Open original alert** to jump to the request, or enter an alert ID to look up an older one.
+- Use `/alert remind` with the alert ID in the original channel to remind pending recipients once before the deadline.
+- Run `/alert close` in the original channel. Choose a member who replied **Can cover**, or leave the volunteer blank to close unfilled. The original message shows the outcome and stops accepting replies.
 
-For example, if Sam accepts, Jo declines, and Lee hasn't replied, the follow-up mentions only Lee. Confirm Sam with `/alert_close alert_id:42 volunteer:@Sam`. The original alert then shows **Sam is covering this shift**.
+For example, if Sam is available, Jo declines, and Lee hasn't replied, the follow-up mentions only Lee. Confirm Sam with `/alert close alert_id:42 volunteer:@Sam`. The original alert updates to **Coverage confirmed** and shows **Sam is covering this shift**.
 
 The default `acknowledge` mode asks recipients to confirm they saw a message. Axiom records explicit replies. Discord notification delivery and reads are unverified.
 
 ## Pingbomb and ghost pings
 
-- Start a single-recipient session with `/pingbomb` and check it with `/pingbomb_status`. Use the session buttons to pause, resume, or stop it.
-- Use `/schedule_pingbomb`, `/schedule_list`, and `/schedule_cancel` to manage scheduled sessions.
-- Use `/ghostping` or `/massghost` to send a temporary mention.
+- Start a single-recipient session with `/pingbomb start` and check it with `/pingbomb status`. Use the session buttons to pause, resume, or stop it.
+- Use `/schedule add`, `/schedule list`, and `/schedule cancel` to manage scheduled sessions.
+- Use `/ghostping single` or `/ghostping group` to send a temporary mention.
 
-Use `/help` for the full list, including channel controls, ping limits, and session administration. `/ping` and `/status` show bot health. See the [product vision](docs/vision.md) for the broader direction.
+Run `/help` to post the quick start in the channel, or choose a category for a shorter command list. See the [product vision](docs/vision.md) for the broader direction.
 
 ## Bot Permissions
 
@@ -108,7 +108,7 @@ file is lost on redeploy, restart, or spin-down.
 
 For a pilot, test in a private Discord channel with three volunteers. Collect a
 yes and a no, send one follow-up, then confirm the person who said yes. Check the
-original alert and `/alert_status`. With persistent storage configured, restart
+original alert and `/alert replies`. With persistent storage configured, restart
 the test bot and check the same alert ID again.
 
 ## Quality Checks

@@ -18,17 +18,21 @@ from util.time_utils import format_duration
 log = logging.getLogger("axiom.cogs.admin")
 
 
-class AdminCog(commands.Cog, name="Admin"):
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+class AdminCog(
+    commands.GroupCog, name="Admin", group_name="admin",
+    group_description="Manage active sessions and cooldowns.",
+):
     """Administrative commands for server operators."""
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
 
     @app_commands.command(
-        name="admin_sessions",
+        name="sessions",
         description="[Admin] List all active ping sessions in this guild.",
     )
-    @app_commands.guild_only()
     @is_admin()
     async def admin_sessions(self, interaction: discord.Interaction) -> None:
         sessions = [
@@ -60,11 +64,10 @@ class AdminCog(commands.Cog, name="Admin"):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(
-        name="admin_stop_session",
+        name="stop",
         description="[Admin] Force-stop a user's active ping session.",
     )
     @app_commands.describe(user="The member whose session to stop")
-    @app_commands.guild_only()
     @is_admin()
     async def admin_stop_session(
         self, interaction: discord.Interaction, user: discord.Member
@@ -94,10 +97,9 @@ class AdminCog(commands.Cog, name="Admin"):
             )
 
     @app_commands.command(
-        name="admin_stop_all",
+        name="stop-all",
         description="[Admin] Force-stop all active ping sessions in this guild.",
     )
-    @app_commands.guild_only()
     @is_admin()
     async def admin_stop_all(self, interaction: discord.Interaction) -> None:
         count = session_manager.force_stop_all(interaction.guild_id)
@@ -119,11 +121,10 @@ class AdminCog(commands.Cog, name="Admin"):
         )
 
     @app_commands.command(
-        name="admin_clear_cooldown",
+        name="clear-cooldown",
         description="[Admin] Clear the ping session cooldown for a specific user.",
     )
     @app_commands.describe(user="The member whose cooldown to clear")
-    @app_commands.guild_only()
     @is_admin()
     async def admin_clear_cooldown(
         self, interaction: discord.Interaction, user: discord.Member
@@ -149,10 +150,9 @@ class AdminCog(commands.Cog, name="Admin"):
             )
 
     @app_commands.command(
-        name="admin_clear_all_cooldowns",
+        name="clear-all-cooldowns",
         description="[Admin] Clear all ping session cooldowns in this guild.",
     )
-    @app_commands.guild_only()
     @is_admin()
     async def admin_clear_all_cooldowns(self, interaction: discord.Interaction) -> None:
         count = cooldown_manager.clear_all_guild(interaction.guild_id)

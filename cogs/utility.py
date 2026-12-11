@@ -15,20 +15,11 @@ from util.discord_ui import (
     AxiomColor,
     command_line,
     make_embed,
-    status_label,
 )
 
 log = logging.getLogger("axiom.cogs.utility")
 
 _START_TIME = time.monotonic()
-
-
-def _latency_status(milliseconds: int) -> str:
-    if milliseconds < 125:
-        return "healthy"
-    if milliseconds < 250:
-        return "watch"
-    return "degraded"
 
 
 def _duration_parts(seconds: int) -> str:
@@ -52,20 +43,6 @@ class UtilityCog(commands.Cog, name="Utility"):
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
-
-    @app_commands.command(name="ping", description="Check Axiom's gateway latency.")
-    async def ping(self, interaction: discord.Interaction) -> None:
-        ws_latency = round(self.bot.latency * 1000)
-        status = _latency_status(ws_latency)
-        embed = make_embed(
-            "Gateway Ping",
-            "Axiom is online and responding.",
-            status=status,
-            footer=AXIOM_OPS_FOOTER,
-        )
-        embed.add_field(name="Latency", value=f"**{ws_latency}ms**", inline=True)
-        embed.add_field(name="Status", value=status_label(status), inline=True)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="status", description="View Axiom's runtime status.")
     @app_commands.guild_only()
@@ -98,68 +75,86 @@ class UtilityCog(commands.Cog, name="Utility"):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @app_commands.command(name="help", description="Open Axiom's command guide.")
-    @app_commands.describe(category="Optional command category to focus.")
+    @app_commands.describe(category="Choose a topic, or leave blank for the quick start.")
     @app_commands.choices(category=[
         app_commands.Choice(name="Start here", value="start"),
-        app_commands.Choice(name="Alerts and Sessions", value="sessions"),
-        app_commands.Choice(name="Admin", value="admin"),
+        app_commands.Choice(name="Coverage and announcements", value="alerts"),
+        app_commands.Choice(name="Pingbomb and ghost pings", value="sessions"),
+        app_commands.Choice(name="Server settings", value="settings"),
+        app_commands.Choice(name="Session admin", value="admin"),
+        app_commands.Choice(name="Bot health", value="health"),
     ])
     async def help_command(
         self,
         interaction: discord.Interaction,
         category: app_commands.Choice[str] | None = None,
     ) -> None:
-        embed = make_embed("Axiom Command Guide", colour=AxiomColor.PRIMARY)
+        sections = {
+            "alerts": ("Coverage and announcements", [
+                ("alert send", "Ask for acknowledgement or shift coverage"),
+                ("alert replies", "See replies to an alert you sent"),
+                ("alert remind", "Remind recipients who still need to reply"),
+                ("alert close", "Confirm a volunteer or close coverage unfilled"),
+            ]),
+            "sessions": ("Pingbomb and ghost pings", [
+                ("pingbomb start", "Start a controlled ping session"),
+                ("pingbomb status", "Check your active session"),
+                ("ghostping single", "Send a single ghost ping"),
+                ("ghostping group", "Send a multi-target ghost ping"),
+                ("schedule add", "Schedule a ping session"),
+                ("schedule list", "List scheduled sessions"),
+                ("schedule cancel", "Cancel a scheduled session"),
+            ]),
+            "health": ("Bot health", [
+                ("status", "Check gateway latency and runtime status"),
+            ]),
+            "settings": ("Server settings", [
+                ("settings show", "View server configuration"),
+                ("settings allow", "Add a channel to the allowlist"),
+                ("settings disallow", "Remove a channel from the allowlist"),
+                ("settings limits", "Set ping count, interval, or cooldown"),
+                ("settings toggle", "Toggle alerts and ping sessions"),
+                ("settings reset", "Restore default settings"),
+            ]),
+            "admin": ("Session admin", [
+                ("admin sessions", "List active sessions"),
+                ("admin stop", "Stop a member's session"),
+                ("admin stop-all", "Stop all active sessions"),
+                ("admin clear-cooldown", "Clear a member's cooldown"),
+                ("admin clear-all-cooldowns", "Clear all cooldowns"),
+            ]),
+        }
 
-        sections = (
-            ("sessions", "Alerts", [
-                ("alert", "Ask for acknowledgement or shift coverage"),
-                ("alert_status", "See replies to an alert you sent"),
-                ("alert_follow_up", "Remind recipients who still need to reply"),
-                ("alert_close", "Confirm a volunteer or close coverage unfilled"),
-            ]),
-            ("sessions", "Pingbomb and Ghost Pings", [
-                ("pingbomb", "Start a controlled ping session"),
-                ("pingbomb_status", "Check your active session"),
-                ("ghostping", "Send a single ghost ping"),
-                ("massghost", "Send a multi-target ghost ping"),
-                ("schedule_pingbomb", "Schedule a ping session"),
-                ("schedule_list", "List scheduled sessions"),
-                ("schedule_cancel", "Cancel a scheduled session"),
-            ]),
-            ("start", "Bot Help and Health", [
-                ("help", "Open the command guide"),
-                ("ping", "Check gateway latency"),
-                ("status", "View runtime status"),
-            ]),
-            ("admin", "Alert and Ping Settings", [
-                ("settings", "View server configuration"),
-                ("settings_add_channel", "Add a channel to the allowlist"),
-                ("settings_remove_channel", "Remove a channel from the allowlist"),
-                ("settings_set_max_count", "Set the maximum pings per session"),
-                ("settings_set_min_interval", "Set the minimum time between pings"),
-                ("settings_set_cooldown", "Set the cooldown between sessions"),
-                ("settings_toggle_pingbomb", "Toggle alerts and ping sessions"),
-                ("settings_reset", "Restore default settings"),
-            ]),
-            ("admin", "Session Admin", [
-                ("admin_sessions", "List active sessions"),
-                ("admin_stop_session", "Stop a member's session"),
-                ("admin_stop_all", "Stop all active sessions"),
-                ("admin_clear_cooldown", "Clear a member's cooldown"),
-                ("admin_clear_all_cooldowns", "Clear all cooldowns"),
-            ]),
-        )
-
-        for key, section, commands_list in sections:
-            if category and key != category.value:
-                continue
+        section = sections.get(category.value) if category else None
+        if section is None:
+            embed = make_embed("Get started with Axiom", colour=AxiomColor.PRIMARY)
             embed.add_field(
-                name=section,
-                value="\n".join(command_line(name, description) for name, description in commands_list),
+                name="Find shift coverage",
+                value=(
+                    "Run `/alert send` and set `response` to `coverage`. Pick the people to ask and set a deadline.\n"
+                    "Check replies with `/alert replies`. It shows how to close the request."
+                ),
                 inline=False,
             )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+            embed.add_field(
+                name="Start a Pingbomb",
+                value="Run `/pingbomb start` and choose a member. Use the message buttons to pause, resume, or stop it.",
+                inline=False,
+            )
+            embed.add_field(
+                name="Find more commands",
+                value="Run `/help` again and choose a category.",
+                inline=False,
+            )
+        else:
+            title, entries = section
+            embed = make_embed(title, colour=AxiomColor.PRIMARY)
+            embed.add_field(
+                name="Commands",
+                value="\n".join(command_line(name, description) for name, description in entries),
+                inline=False,
+            )
+        await interaction.response.send_message(embed=embed, ephemeral=False)
 
 
 async def setup(bot: commands.Bot) -> None:

@@ -9,13 +9,9 @@ import logging
 import discord
 from discord.ext import commands
 
-from config import CONFIG
 from bot.loader import load_all_cogs
-from services.operational_events import (
-    OperationalEventType,
-    operational_event_recorder,
-)
-# error handler loaded as a cog automatically
+from config import CONFIG
+from services.operational_events import OperationalEventType, operational_event_recorder
 
 log = logging.getLogger("axiom.client")
 
@@ -79,7 +75,7 @@ class AxiomBot(commands.Bot):
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.watching,
-                name="/pingbomb | Axiom",
+                name="/help | Axiom",
             )
         )
 

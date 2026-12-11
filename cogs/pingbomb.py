@@ -20,14 +20,24 @@ from services.operational_events import (
     operational_event_recorder,
 )
 from ui.pingbomb_view import PingbombView
-from util.discord_ui import AXIOM_OPS_FOOTER, error_text, make_embed, status_label, watch_text
+from util.discord_ui import (
+    AXIOM_OPS_FOOTER,
+    error_text,
+    make_embed,
+    status_label,
+    watch_text,
+)
 from util.permissions import bot_has_permissions
 from util.time_utils import format_duration
 
 log = logging.getLogger("axiom.cogs.pingbomb")
 
 
-class PingbombCog(commands.Cog, name="Pingbomb"):
+@app_commands.guild_only()
+class PingbombCog(
+    commands.GroupCog, name="Pingbomb", group_name="pingbomb",
+    group_description="Start and check controlled ping sessions.",
+):
     """Commands for the ping session engine."""
 
     def __init__(self, bot: commands.Bot) -> None:
@@ -35,7 +45,7 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
         self._engine = PingbombEngine(bot)
 
     @app_commands.command(
-        name="pingbomb",
+        name="start",
         description="Start a controlled ping session.",
     )
     @app_commands.describe(
@@ -44,7 +54,6 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
         interval=f"Seconds between pings ({CONFIG.pingbomb_min_interval}-{CONFIG.pingbomb_max_interval})",
         anonymous="Hide who started the session.",
     )
-    @app_commands.guild_only()
     @bot_has_permissions(send_messages=True, mention_everyone=False)
     async def pingbomb(
         self,
@@ -60,7 +69,7 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
 
         if not guild_cfg.pingbomb_enabled:
             await interaction.response.send_message(
-                error_text("Ping sessions are disabled on this server. An admin can re-enable them with `/settings_toggle_pingbomb`."),
+                error_text("Ping sessions are disabled on this server. An admin can re-enable them with `/settings toggle`."),
                 ephemeral=True,
             )
             return
@@ -184,10 +193,9 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
         )
 
     @app_commands.command(
-        name="pingbomb_status",
+        name="status",
         description="Check your current ping session status.",
     )
-    @app_commands.guild_only()
     async def pingbomb_status(self, interaction: discord.Interaction) -> None:
         session = session_manager.get(interaction.guild_id, interaction.user.id)
 
@@ -207,52 +215,6 @@ class PingbombCog(commands.Cog, name="Pingbomb"):
         embed.add_field(name="Interval", value=f"{session.interval}s", inline=True)
         embed.add_field(name="Elapsed", value=format_duration(session.elapsed), inline=True)
         await interaction.response.send_message(embed=embed, ephemeral=True)
-
-    @app_commands.command(
-        name="alert_status",
-        description="Privately see the responses to an alert you sent.",
-    )
-    @app_commands.describe(alert_id="Alert ID from the original message. Defaults to your latest alert.")
-    @app_commands.guild_only()
-    async def alert_status(
-        self, interaction: discord.Interaction, alert_id: app_commands.Range[int, 1] | None = None
-    ) -> None:
-        guild_id = interaction.guild_id
-        if guild_id is None:
-            return
-
-        result = db.get_pingbomb_recipient_status(guild_id, interaction.user.id, alert_id)
-        if result is None:
-            await interaction.response.send_message(
-                "No matching alert sent by you was found in this server.", ephemeral=True
-            )
-            return
-
-        resolved_id, response_mode, recipients, closed, assigned_user_id = result
-        responded = sum(response != "pending" for _, response in recipients)
-        coverage = response_mode == "coverage"
-        action = "responded" if coverage else "acknowledged"
-        embed = make_embed(
-            f"Alert #{resolved_id}",
-            f"{responded} of {len(recipients)} recipients {action}.",
-            footer=AXIOM_OPS_FOOTER,
-        )
-        if closed:
-            outcome = f"<@{assigned_user_id}> is covering this shift." if assigned_user_id is not None else "Closed unfilled."
-            embed.add_field(name="Coverage outcome", value=outcome, inline=False)
-        groups = (
-            (("Can cover", "can_cover"), ("Can't cover", "cannot_cover"))
-            if coverage else (("Acknowledged", "acknowledged"),)
-        )
-        for label, status in (*groups, ("Pending", "pending")):
-            people = [f"<@{user_id}>" for user_id, response in recipients if response == status]
-            listed = ", ".join(people[:35]) or "None"
-            if len(people) > 35:
-                listed += f" and {len(people) - 35} more"
-            embed.add_field(name=label, value=listed, inline=False)
-        await interaction.response.send_message(
-            embed=embed, ephemeral=True, allowed_mentions=discord.AllowedMentions.none()
-        )
 
 
 async def setup(bot: commands.Bot) -> None:
